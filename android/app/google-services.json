@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "155136901856",
+    "project_id": "bhuse-machinary",
+    "storage_bucket": "bhuse-machinary.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:155136901856:android:ac8fb0f56fbe5dfe058685",
+        "android_client_info": {
+          "package_name": "com.bhusemachinary.bhuse_machinary"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDvH6rKOoizhwKZjOjuB6coYFAazR3298c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

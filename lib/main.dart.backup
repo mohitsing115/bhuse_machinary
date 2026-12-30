@@ -1,0 +1,4946 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'firebase_options.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  runApp(const MyApp());
+}
+
+/// Brand color palette for Bhuse Machinary.
+class AppColors {
+  static const Color navyBlue = Color(0xFF172B45);
+  static const Color navyDark = Color(0xFF0F1E31);
+  static const Color gold = Color(0xFFDDAA48);
+  static const Color goldSoft = Color(0xFFFBF3E2);
+  static const Color white = Color(0xFFFFFFFF);
+  static const Color lightGrey = Color(0xFFF4F6F9);
+  static const Color borderGrey = Color(0xFFE2E8F0);
+  static const Color mutedText = Color(0xFF64748B);
+  static const Color successGreen = Color(0xFF15803D);
+  static const Color warningAmber = Color(0xFFB45309);
+  static const Color warningBg = Color(0xFFFEF3C7);
+  static const Color errorRed = Color(0xFFB91C1C);
+  static const Color errorBg = Color(0xFFFEF2F2);
+}
+
+/// Only two account roles are supported in Bhuse Machinary: Customer and Dealer.
+enum AccountRole { customer, dealer }
+
+/// Admin verification status for Dealer accounts.
+enum DealerApprovalStatus { pending, approved, rejected }
+
+/// Root widget for the Bhuse Machinary app.
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: AppColors.navyBlue,
+      primary: AppColors.navyBlue,
+      secondary: AppColors.gold,
+      surface: AppColors.white,
+    );
+
+    return MaterialApp(
+      title: 'Bhuse Machinary',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: colorScheme,
+        scaffoldBackgroundColor: AppColors.lightGrey,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: AppColors.white,
+          foregroundColor: AppColors.navyBlue,
+          elevation: 0,
+          scrolledUnderElevation: 1,
+          surfaceTintColor: AppColors.white,
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: AppColors.white,
+          indicatorColor: AppColors.goldSoft,
+          surfaceTintColor: AppColors.white,
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            final isSelected = states.contains(WidgetState.selected);
+            return TextStyle(
+              fontSize: 12,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              color: isSelected ? AppColors.navyBlue : AppColors.mutedText,
+            );
+          }),
+          iconTheme: WidgetStateProperty.resolveWith((states) {
+            final isSelected = states.contains(WidgetState.selected);
+            return IconThemeData(
+              color: isSelected ? AppColors.navyBlue : AppColors.mutedText,
+            );
+          }),
+        ),
+      ),
+      home: const MainShell(),
+    );
+  }
+}
+
+/// Simple model for a product category.
+class ProductCategory {
+  const ProductCategory({
+    required this.name,
+    required this.icon,
+    required this.itemCount,
+  });
+
+  final String name;
+  final IconData icon;
+  final int itemCount;
+}
+
+/// Product model supporting both retail (Customer) and wholesale pack (Dealer) rules.
+///
+/// Future Admin controls will manage [dealerPackSize], [dealerPackPrice], and
+/// [minDealerPacks] per product.
+class Product {
+  const Product({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.retailPrice,
+    required this.rating,
+    required this.icon,
+    required this.description,
+    required this.dealerPackSize,
+    required this.dealerPackPrice,
+    this.retailUnitLabel = 'piece',
+    this.dealerPackUnit = 'pack',
+    this.minDealerPacks = 1,
+    this.availableForCustomer = true,
+    this.availableForDealer = true,
+    this.badge,
+  });
+
+  final String id;
+  final String name;
+  final String category;
+  final double retailPrice;
+  final String retailUnitLabel;
+  final double rating;
+  final IconData icon;
+  final String description;
+  final int dealerPackSize;
+  final String dealerPackUnit;
+  final double dealerPackPrice;
+  final int minDealerPacks;
+  final bool availableForCustomer;
+  final bool availableForDealer;
+  final String? badge;
+
+  String get dealerPackSummary => '$dealerPackSize pcs / $dealerPackUnit';
+}
+
+/// Local demo account model supporting Customer and Dealer roles.
+class DemoAccount {
+  const DemoAccount({
+    required this.fullName,
+    required this.email,
+    required this.phoneNumber,
+    required this.password,
+    required this.role,
+    this.businessName,
+    this.approvalStatus = DealerApprovalStatus.approved,
+  });
+
+  final String fullName;
+  final String email;
+  final String phoneNumber;
+  final String password;
+  final AccountRole role;
+  final String? businessName;
+  final DealerApprovalStatus approvalStatus;
+
+  bool get isDealer => role == AccountRole.dealer;
+  bool get isApprovedDealer =>
+      isDealer && approvalStatus == DealerApprovalStatus.approved;
+
+  DemoAccount copyWith({DealerApprovalStatus? approvalStatus}) {
+    return DemoAccount(
+      fullName: fullName,
+      email: email,
+      phoneNumber: phoneNumber,
+      password: password,
+      role: role,
+      businessName: businessName,
+      approvalStatus: approvalStatus ?? this.approvalStatus,
+    );
+  }
+}
+
+/// Local sample categories.
+const List<ProductCategory> sampleCategories = [
+  ProductCategory(
+    name: 'Power Tools',
+    icon: Icons.electrical_services_rounded,
+    itemCount: 48,
+  ),
+  ProductCategory(
+    name: 'Hand Tools',
+    icon: Icons.handyman_rounded,
+    itemCount: 64,
+  ),
+  ProductCategory(
+    name: 'Safety Equipment',
+    icon: Icons.health_and_safety_rounded,
+    itemCount: 32,
+  ),
+  ProductCategory(
+    name: 'Hardware',
+    icon: Icons.hardware_rounded,
+    itemCount: 120,
+  ),
+  ProductCategory(
+    name: 'Accessories',
+    icon: Icons.settings_input_component_rounded,
+    itemCount: 85,
+  ),
+];
+
+/// Local sample catalog with separate retail prices and dealer bulk pack rules.
+const List<Product> sampleProducts = [
+  Product(
+    id: 'p1',
+    name: '20V Brushless Hammer Drill',
+    category: 'Power Tools',
+    retailPrice: 7499,
+    rating: 4.8,
+    icon: Icons.construction_rounded,
+    badge: 'Best Seller',
+    dealerPackSize: 5,
+    dealerPackUnit: 'pack',
+    dealerPackPrice: 32500,
+    minDealerPacks: 1,
+    description:
+        'High-torque cordless brushless hammer drill with dual-speed gearbox and LED work light for concrete, wood, and steel.',
+  ),
+  Product(
+    id: 'p2',
+    name: 'Industrial 850W Angle Grinder',
+    category: 'Power Tools',
+    retailPrice: 3899,
+    rating: 4.7,
+    icon: Icons.precision_manufacturing_rounded,
+    badge: 'Pro Choice',
+    dealerPackSize: 4,
+    dealerPackUnit: 'carton',
+    dealerPackPrice: 13200,
+    minDealerPacks: 1,
+    description:
+        'Heavy-duty 100mm angle grinder with dust-sealed motor and anti-vibration side handle for continuous workshop use.',
+  ),
+  Product(
+    id: 'p3',
+    name: 'Chrome Vanadium Wrench Set (12 Pc)',
+    category: 'Hand Tools',
+    retailPrice: 1850,
+    retailUnitLabel: 'set',
+    rating: 4.6,
+    icon: Icons.build_rounded,
+    dealerPackSize: 6,
+    dealerPackUnit: 'box',
+    dealerPackPrice: 9450,
+    minDealerPacks: 1,
+    description:
+        'Drop-forged chrome vanadium combination spanner set with corrosion-resistant satin finish and roll-up pouch.',
+  ),
+  Product(
+    id: 'p4',
+    name: 'Auto-Darkening Welding Helmet',
+    category: 'Safety Equipment',
+    retailPrice: 2690,
+    rating: 4.9,
+    icon: Icons.shield_rounded,
+    badge: 'Top Rated',
+    dealerPackSize: 8,
+    dealerPackUnit: 'carton',
+    dealerPackPrice: 17920,
+    minDealerPacks: 1,
+    description:
+        'Solar-powered auto-darkening welding shield with wide viewing lens and comfortable ratchet headgear.',
+  ),
+  Product(
+    id: 'p5',
+    name: 'Heavy Steel Padlock & Hasp Kit',
+    category: 'Hardware',
+    retailPrice: 940,
+    retailUnitLabel: 'kit',
+    rating: 4.5,
+    icon: Icons.lock_rounded,
+    dealerPackSize: 10,
+    dealerPackUnit: 'box',
+    dealerPackPrice: 7800,
+    minDealerPacks: 1,
+    description:
+        'Hardened steel shackle padlock paired with a heavy-gauge latch plate for warehouse and workshop security.',
+  ),
+  Product(
+    id: 'p6',
+    name: 'Diamond Masonry Cutting Discs (5 Pc)',
+    category: 'Accessories',
+    retailPrice: 1299,
+    retailUnitLabel: 'sleeve',
+    rating: 4.7,
+    icon: Icons.album_rounded,
+    badge: 'Value Pack',
+    dealerPackSize: 10,
+    dealerPackUnit: 'master pack',
+    dealerPackPrice: 10500,
+    minDealerPacks: 1,
+    description:
+        'Precision segmented diamond blades built for fast, clean cuts in stone, brick, tile, and reinforced concrete.',
+  ),
+  Product(
+    id: 'p7',
+    name: 'Shock-Grip Claw Hammer 16 oz',
+    category: 'Hand Tools',
+    retailPrice: 680,
+    rating: 4.6,
+    icon: Icons.gavel_rounded,
+    dealerPackSize: 12,
+    dealerPackUnit: 'box',
+    dealerPackPrice: 6600,
+    minDealerPacks: 1,
+    description:
+        'Forged carbon-steel head with ergonomic non-slip fiberglass grip for reduced hand fatigue.',
+  ),
+  Product(
+    id: 'p8',
+    name: 'ANSI Impact Safety Goggles & Gloves',
+    category: 'Safety Equipment',
+    retailPrice: 799,
+    retailUnitLabel: 'kit',
+    rating: 4.8,
+    icon: Icons.visibility_rounded,
+    dealerPackSize: 20,
+    dealerPackUnit: 'pack',
+    dealerPackPrice: 12400,
+    minDealerPacks: 1,
+    description:
+        'Anti-fog polycarbonate safety eyewear bundled with cut-resistant nitrile-coated work gloves.',
+  ),
+  Product(
+    id: 'p9',
+    name: 'Hex Self-Tapping Screws',
+    category: 'Hardware',
+    retailPrice: 140,
+    retailUnitLabel: 'pouch (20 pcs)',
+    rating: 4.7,
+    icon: Icons.settings_rounded,
+    badge: 'Bulk Box',
+    dealerPackSize: 100,
+    dealerPackUnit: 'box',
+    dealerPackPrice: 380,
+    minDealerPacks: 2,
+    description:
+        'Zinc-plated hardened steel hex washer head screws engineered for sheet metal and industrial framing.',
+  ),
+  Product(
+    id: 'p10',
+    name: 'Heavy-Duty Wedge Anchor Bolts',
+    category: 'Hardware',
+    retailPrice: 0,
+    rating: 4.9,
+    icon: Icons.hardware_rounded,
+    badge: 'Wholesale Only',
+    dealerPackSize: 50,
+    dealerPackUnit: 'box',
+    dealerPackPrice: 1150,
+    minDealerPacks: 2,
+    availableForCustomer: false,
+    availableForDealer: true,
+    description:
+        'High-load concrete expansion anchor bolts supplied strictly in sealed contractor boxes for dealers and hardware stockists.',
+  ),
+];
+
+/// Main navigation shell holding the 5 bottom tabs and Customer/Dealer state.
+class MainShell extends StatefulWidget {
+  const MainShell({super.key});
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  int _selectedTabIndex = 0;
+  String? _selectedCategory;
+  String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
+  final Set<String> _wishlistIds = {'p1', 'p4'};
+
+  // Separate carts enforce retail piece rules vs. dealer pack-only rules.
+  final Map<String, int> _customerCartPieces = {'p1': 1};
+  final Map<String, int> _dealerCartPacks = {};
+
+  // Local demo accounts stored in memory only (no backend/Firebase).
+  final List<DemoAccount> _registeredAccounts = [
+    const DemoAccount(
+      fullName: 'Aarav Bhuse',
+      email: 'customer@bhusemachinary.com',
+      phoneNumber: '9876543210',
+      password: 'demo1234',
+      role: AccountRole.customer,
+    ),
+    const DemoAccount(
+      fullName: 'Vikram Patil',
+      businessName: 'Shree Ganesh Hardware & Tools',
+      email: 'dealer@bhusemachinary.com',
+      phoneNumber: '9822001122',
+      password: 'dealer1234',
+      role: AccountRole.dealer,
+      approvalStatus: DealerApprovalStatus.approved,
+    ),
+    const DemoAccount(
+      fullName: 'Suresh Deshmukh',
+      businessName: 'Mahalaxmi Engineering Supplies',
+      email: 'pending@bhusemachinary.com',
+      phoneNumber: '9811223344',
+      password: 'pending123',
+      role: AccountRole.dealer,
+      approvalStatus: DealerApprovalStatus.pending,
+    ),
+  ];
+  DemoAccount? _currentAccount;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  bool get _isDealerLoggedIn => _currentAccount?.isDealer ?? false;
+
+  bool get _isApprovedDealer => _currentAccount?.isApprovedDealer ?? false;
+
+  bool get _isPendingDealer =>
+      _isDealerLoggedIn && !_isApprovedDealer;
+
+  Map<String, int> get _activeCartMap =>
+      _isApprovedDealer ? _dealerCartPacks : _customerCartPieces;
+
+  int get _activeCartBadgeCount {
+    if (_isPendingDealer) return 0;
+    return _activeCartMap.values.fold(0, (sum, qty) => sum + qty);
+  }
+
+  int get _visibleWishlistCount => sampleProducts
+      .where(
+        (product) =>
+            _wishlistIds.contains(product.id) &&
+            ((_isApprovedDealer || _isPendingDealer)
+                ? product.availableForDealer
+                : product.availableForCustomer),
+      )
+      .length;
+
+  void _toggleWishlist(Product product) {
+    setState(() {
+      if (_wishlistIds.contains(product.id)) {
+        _wishlistIds.remove(product.id);
+      } else {
+        _wishlistIds.add(product.id);
+      }
+    });
+  }
+
+  void _addToCart(Product product, {int? quantity}) {
+    if (_isPendingDealer) {
+      _showStatusSnackBar(
+        'Wholesale ordering unlocks after admin approves your dealer account.',
+      );
+      return;
+    }
+
+    if (_isApprovedDealer) {
+      final int packsToAdd = quantity ?? product.minDealerPacks;
+      if (packsToAdd < product.minDealerPacks) {
+        _showStatusSnackBar(
+          'Minimum order is ${product.minDealerPacks} ${product.dealerPackUnit}(s).',
+        );
+        return;
+      }
+
+      setState(() {
+        _dealerCartPacks[product.id] =
+            (_dealerCartPacks[product.id] ?? 0) + packsToAdd;
+      });
+
+      final totalPieces = packsToAdd * product.dealerPackSize;
+      _showCartAddedSnackBar(
+        'Added $packsToAdd ${product.dealerPackUnit}(s) ($totalPieces pcs) of ${product.name}',
+      );
+      return;
+    }
+
+    // Retail Customer / Guest mode: individual piece selection.
+    final int piecesToAdd = quantity ?? 1;
+    if (piecesToAdd <= 0) return;
+
+    setState(() {
+      _customerCartPieces[product.id] =
+          (_customerCartPieces[product.id] ?? 0) + piecesToAdd;
+    });
+
+    final message = piecesToAdd == 1
+        ? '${product.name} added to cart'
+        : 'Added $piecesToAdd × ${product.name} to cart';
+    _showCartAddedSnackBar(message);
+  }
+
+  void _showCartAddedSnackBar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.navyBlue,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          action: SnackBarAction(
+            label: 'View Cart',
+            textColor: AppColors.gold,
+            onPressed: () {
+              if (!mounted) return;
+              Navigator.of(context).popUntil((route) => route.isFirst);
+              setState(() => _selectedTabIndex = 2);
+            },
+          ),
+        ),
+      );
+  }
+
+  void _updateCartQuantity(Product product, int delta) {
+    if (_isPendingDealer) return;
+
+    setState(() {
+      if (_isApprovedDealer) {
+        final current = _dealerCartPacks[product.id] ?? 0;
+        final next = current + delta;
+        if (next < product.minDealerPacks) {
+          return;
+        }
+        _dealerCartPacks[product.id] = next;
+      } else {
+        final nextQty = (_customerCartPieces[product.id] ?? 0) + delta;
+        if (nextQty <= 0) {
+          _customerCartPieces.remove(product.id);
+        } else {
+          _customerCartPieces[product.id] = nextQty;
+        }
+      }
+    });
+  }
+
+  void _removeFromCart(Product product) {
+    setState(() {
+      if (_isApprovedDealer) {
+        _dealerCartPacks.remove(product.id);
+      } else {
+        _customerCartPieces.remove(product.id);
+      }
+    });
+    _showStatusSnackBar('${product.name} removed from cart');
+  }
+
+  void _clearCart() {
+    setState(() {
+      if (_isApprovedDealer) {
+        _dealerCartPacks.clear();
+      } else {
+        _customerCartPieces.clear();
+      }
+    });
+  }
+
+  /// Authenticates a Customer or Dealer account locally.
+  String? _loginAccount({
+    required AccountRole selectedRole,
+    required String identifier,
+    required String password,
+  }) {
+    final trimmed = identifier.trim();
+    final lowerEmail = trimmed.toLowerCase();
+    final normalizedPhone = _normalizePhone(trimmed);
+
+    DemoAccount? matched;
+    for (final account in _registeredAccounts) {
+      final matchesEmail = account.email.toLowerCase() == lowerEmail;
+      final matchesPhone =
+          normalizedPhone.isNotEmpty && account.phoneNumber == normalizedPhone;
+      if (matchesEmail || matchesPhone) {
+        matched = account;
+        break;
+      }
+    }
+
+    if (matched == null) {
+      return 'No account found. Try a Demo account or tap Create Account.';
+    }
+    if (matched.role != selectedRole) {
+      final expectedLabel =
+          matched.role == AccountRole.dealer ? 'Dealer Login' : 'Customer Login';
+      return 'This account is registered under $expectedLabel. Switch login type above.';
+    }
+    if (matched.password != password) {
+      return 'Incorrect password. Please try again.';
+    }
+
+    setState(() {
+      _currentAccount = matched;
+      _selectedCategory = null;
+    });
+
+    if (matched.isDealer && !matched.isApprovedDealer) {
+      _showStatusSnackBar(
+        'Signed in as Dealer (Pending Admin Approval).',
+      );
+    } else {
+      _showStatusSnackBar('Welcome back, ${matched.fullName}!');
+    }
+    return null;
+  }
+
+  /// Registers a new Customer (active immediately) or Dealer (starts pending approval).
+  String? _registerAccount({
+    required AccountRole role,
+    required String fullName,
+    required String phoneNumber,
+    required String email,
+    required String password,
+    String? businessName,
+  }) {
+    final cleanName = fullName.trim();
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanPhone = _normalizePhone(phoneNumber);
+    final cleanBusiness = businessName?.trim();
+
+    final alreadyExists = _registeredAccounts.any(
+      (account) =>
+          account.email.toLowerCase() == cleanEmail ||
+          account.phoneNumber == cleanPhone,
+    );
+
+    if (alreadyExists) {
+      return 'An account with this email or mobile number already exists.';
+    }
+
+    final newAccount = DemoAccount(
+      fullName: cleanName,
+      email: cleanEmail,
+      phoneNumber: cleanPhone,
+      password: password,
+      role: role,
+      businessName:
+          role == AccountRole.dealer && cleanBusiness != null && cleanBusiness.isNotEmpty
+              ? cleanBusiness
+              : null,
+      approvalStatus: role == AccountRole.dealer
+          ? DealerApprovalStatus.pending
+          : DealerApprovalStatus.approved,
+    );
+
+    setState(() {
+      _registeredAccounts.add(newAccount);
+      _currentAccount = newAccount;
+      _selectedCategory = null;
+    });
+
+    if (role == AccountRole.dealer) {
+      _showStatusSnackBar(
+        'Dealer account registered! Awaiting admin approval for wholesale access.',
+      );
+    } else {
+      _showStatusSnackBar('Customer account created! Welcome, ${newAccount.fullName}.');
+    }
+    return null;
+  }
+
+  /// Local demo helper to simulate an admin approving/unapproving a dealer.
+  void _toggleDemoDealerApproval() {
+    final account = _currentAccount;
+    if (account == null || !account.isDealer) return;
+
+    final nextStatus = account.isApprovedDealer
+        ? DealerApprovalStatus.pending
+        : DealerApprovalStatus.approved;
+    final updated = account.copyWith(approvalStatus: nextStatus);
+
+    setState(() {
+      final index = _registeredAccounts.indexWhere(
+        (item) => item.email == account.email,
+      );
+      if (index != -1) {
+        _registeredAccounts[index] = updated;
+      }
+      _currentAccount = updated;
+    });
+
+    _showStatusSnackBar(
+      nextStatus == DealerApprovalStatus.approved
+          ? 'Demo Admin: Dealer approved! Wholesale catalog & packs unlocked.'
+          : 'Demo Admin: Dealer set back to Pending Approval.',
+    );
+  }
+
+  void _logoutAccount() {
+    setState(() {
+      _currentAccount = null;
+      _selectedCategory = null;
+    });
+    _showStatusSnackBar('You have been logged out.');
+  }
+
+  void _showStatusSnackBar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.navyBlue,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  void _selectCategory(String? category) {
+    setState(() {
+      _selectedCategory = _selectedCategory == category ? null : category;
+    });
+  }
+
+  void _openProductDetails(Product product) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ProductDetailsScreen(
+          product: product,
+          isApprovedDealer: _isApprovedDealer,
+          isPendingDealer: _isPendingDealer,
+          initiallyWishlisted: _wishlistIds.contains(product.id),
+          onToggleWishlist: () => _toggleWishlist(product),
+          onAddToCart: (quantity) => _addToCart(product, quantity: quantity),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      _HomeScreen(
+        searchController: _searchController,
+        searchQuery: _searchQuery,
+        selectedCategory: _selectedCategory,
+        wishlistIds: _wishlistIds,
+        currentAccount: _currentAccount,
+        isApprovedDealer: _isApprovedDealer,
+        isPendingDealer: _isPendingDealer,
+        onSearchChanged: (value) => setState(() => _searchQuery = value),
+        onClearSearch: () {
+          _searchController.clear();
+          setState(() => _searchQuery = '');
+        },
+        onSelectCategory: _selectCategory,
+        onToggleWishlist: _toggleWishlist,
+        onAddToCart: (product) => _addToCart(product),
+        onProductTap: _openProductDetails,
+        onShopDealsTap: () => _selectCategory('Power Tools'),
+        onOpenCartTab: () => setState(() => _selectedTabIndex = 2),
+        onOpenAccountTab: () => setState(() => _selectedTabIndex = 4),
+        cartCount: _activeCartBadgeCount,
+      ),
+      _CategoriesTab(
+        selectedCategory: _selectedCategory,
+        onCategoryPicked: (categoryName) {
+          setState(() {
+            _selectedCategory = categoryName;
+            _selectedTabIndex = 0;
+          });
+        },
+      ),
+      _CartTab(
+        isApprovedDealer: _isApprovedDealer,
+        isPendingDealer: _isPendingDealer,
+        cartQuantities: _activeCartMap,
+        onUpdateQuantity: _updateCartQuantity,
+        onRemoveProduct: _removeFromCart,
+        onClearCart: _clearCart,
+        onProductTap: _openProductDetails,
+        onBrowseProducts: () => setState(() => _selectedTabIndex = 0),
+        onOpenAccountTab: () => setState(() => _selectedTabIndex = 4),
+      ),
+      _WishlistTab(
+        wishlistIds: _wishlistIds,
+        isApprovedDealer: _isApprovedDealer,
+        isPendingDealer: _isPendingDealer,
+        onToggleWishlist: _toggleWishlist,
+        onAddToCart: (product) => _addToCart(product),
+        onProductTap: _openProductDetails,
+      ),
+      _AccountTab(
+        currentAccount: _currentAccount,
+        onLogin: _loginAccount,
+        onRegister: _registerAccount,
+        onLogout: _logoutAccount,
+        onToggleDemoApproval: _toggleDemoDealerApproval,
+      ),
+    ];
+
+    return Scaffold(
+      body: IndexedStack(
+        index: _selectedTabIndex,
+        children: pages,
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTabIndex,
+        onDestinationSelected: (index) {
+          setState(() => _selectedTabIndex = index);
+        },
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Home',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.grid_view_outlined),
+            selectedIcon: Icon(Icons.grid_view_rounded),
+            label: 'Categories',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: _activeCartBadgeCount > 0,
+              backgroundColor: AppColors.gold,
+              textColor: AppColors.navyBlue,
+              label: Text('$_activeCartBadgeCount'),
+              child: const Icon(Icons.shopping_cart_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: _activeCartBadgeCount > 0,
+              backgroundColor: AppColors.gold,
+              textColor: AppColors.navyBlue,
+              label: Text('$_activeCartBadgeCount'),
+              child: const Icon(Icons.shopping_cart_rounded),
+            ),
+            label: 'Cart',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: _visibleWishlistCount > 0,
+              backgroundColor: AppColors.navyBlue,
+              textColor: AppColors.white,
+              label: Text('$_visibleWishlistCount'),
+              child: const Icon(Icons.favorite_border_rounded),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: _visibleWishlistCount > 0,
+              backgroundColor: AppColors.navyBlue,
+              textColor: AppColors.white,
+              label: Text('$_visibleWishlistCount'),
+              child: const Icon(Icons.favorite_rounded),
+            ),
+            label: 'Wishlist',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Account',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Customer / Dealer Home Screen for Bhuse Machinary.
+class _HomeScreen extends StatelessWidget {
+  const _HomeScreen({
+    required this.searchController,
+    required this.searchQuery,
+    required this.selectedCategory,
+    required this.wishlistIds,
+    required this.currentAccount,
+    required this.isApprovedDealer,
+    required this.isPendingDealer,
+    required this.onSearchChanged,
+    required this.onClearSearch,
+    required this.onSelectCategory,
+    required this.onToggleWishlist,
+    required this.onAddToCart,
+    required this.onProductTap,
+    required this.onShopDealsTap,
+    required this.onOpenCartTab,
+    required this.onOpenAccountTab,
+    required this.cartCount,
+  });
+
+  final TextEditingController searchController;
+  final String searchQuery;
+  final String? selectedCategory;
+  final Set<String> wishlistIds;
+  final DemoAccount? currentAccount;
+  final bool isApprovedDealer;
+  final bool isPendingDealer;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onClearSearch;
+  final ValueChanged<String?> onSelectCategory;
+  final ValueChanged<Product> onToggleWishlist;
+  final ValueChanged<Product> onAddToCart;
+  final ValueChanged<Product> onProductTap;
+  final VoidCallback onShopDealsTap;
+  final VoidCallback onOpenCartTab;
+  final VoidCallback onOpenAccountTab;
+  final int cartCount;
+
+  List<Product> get _filteredProducts {
+    final query = searchQuery.trim().toLowerCase();
+    return sampleProducts.where((product) {
+      final matchesRoleCatalogue = isApprovedDealer || isPendingDealer
+          ? product.availableForDealer
+          : product.availableForCustomer;
+      final matchesCategory =
+          selectedCategory == null || product.category == selectedCategory;
+      final matchesQuery = query.isEmpty ||
+          product.name.toLowerCase().contains(query) ||
+          product.category.toLowerCase().contains(query);
+      return matchesRoleCatalogue && matchesCategory && matchesQuery;
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filteredProducts = _filteredProducts;
+
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final horizontalPadding = width >= 600 ? 24.0 : 16.0;
+          final crossAxisCount = width >= 960
+              ? 4
+              : width >= 640
+                  ? 3
+                  : 2;
+
+          return CustomScrollView(
+            slivers: [
+              // Top brand header, role indicator, and search bar
+              SliverToBoxAdapter(
+                child: Container(
+                  color: AppColors.white,
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    12,
+                    horizontalPadding,
+                    16,
+                  ),
+                  child: Column(
+                    children: [
+                      _BrandHeader(
+                        cartCount: cartCount,
+                        currentAccount: currentAccount,
+                        onCartTap: onOpenCartTab,
+                        onAccountTap: onOpenAccountTab,
+                      ),
+                      const SizedBox(height: 14),
+                      _SearchInput(
+                        controller: searchController,
+                        hasText: searchQuery.isNotEmpty,
+                        onChanged: onSearchChanged,
+                        onClear: onClearSearch,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Pending dealer notice banner when dealer is awaiting verification
+              if (isPendingDealer)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    14,
+                    horizontalPadding,
+                    0,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: _PendingDealerBanner(
+                      onViewAccountTap: onOpenAccountTab,
+                    ),
+                  ),
+                ),
+
+              // Promotional banner
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  16,
+                  horizontalPadding,
+                  8,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: _PromoBanner(
+                    isApprovedDealer: isApprovedDealer,
+                    onActionTap: onShopDealsTap,
+                  ),
+                ),
+              ),
+
+              // Horizontal categories header & strip
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  14,
+                  horizontalPadding,
+                  10,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Shop by Category',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navyBlue,
+                        ),
+                      ),
+                      if (selectedCategory != null)
+                        TextButton(
+                          onPressed: () => onSelectCategory(null),
+                          child: const Text(
+                            'Show All',
+                            style: TextStyle(
+                              color: AppColors.navyBlue,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 98,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                    itemCount: sampleCategories.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final category = sampleCategories[index];
+                      final isSelected = selectedCategory == category.name;
+                      return _CategoryChipCard(
+                        category: category,
+                        isSelected: isSelected,
+                        onTap: () => onSelectCategory(category.name),
+                      );
+                    },
+                  ),
+                ),
+              ),
+
+              // Featured Products section title
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  20,
+                  horizontalPadding,
+                  12,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          selectedCategory ??
+                              (isApprovedDealer || isPendingDealer
+                                  ? 'Wholesale Dealer Catalogue'
+                                  : 'Featured Products'),
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navyBlue,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${filteredProducts.length} items',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.mutedText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Responsive Featured Products grid or empty state
+              if (filteredProducts.isEmpty)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: horizontalPadding,
+                    vertical: 28,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.borderGrey),
+                      ),
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.search_off_rounded,
+                            size: 44,
+                            color: AppColors.mutedText,
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'No matching tools or hardware found',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.navyBlue,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Try another keyword or clear your selected category.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.mutedText,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          OutlinedButton(
+                            onPressed: () {
+                              onClearSearch();
+                              onSelectCategory(null);
+                            },
+                            child: const Text('Reset Filters'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    0,
+                    horizontalPadding,
+                    24,
+                  ),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      mainAxisSpacing: 14,
+                      crossAxisSpacing: 14,
+                      mainAxisExtent: isApprovedDealer || isPendingDealer
+                          ? 286
+                          : 268,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final product = filteredProducts[index];
+                        return _ProductCard(
+                          product: product,
+                          isApprovedDealer: isApprovedDealer,
+                          isPendingDealer: isPendingDealer,
+                          isWishlisted: wishlistIds.contains(product.id),
+                          onTap: () => onProductTap(product),
+                          onWishlistTap: () => onToggleWishlist(product),
+                          onAddToCart: () => onAddToCart(product),
+                        );
+                      },
+                      childCount: filteredProducts.length,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Product Details screen adapting pricing & quantity rules for Customer vs Dealer.
+class ProductDetailsScreen extends StatefulWidget {
+  const ProductDetailsScreen({
+    super.key,
+    required this.product,
+    required this.isApprovedDealer,
+    required this.isPendingDealer,
+    required this.initiallyWishlisted,
+    required this.onToggleWishlist,
+    required this.onAddToCart,
+  });
+
+  final Product product;
+  final bool isApprovedDealer;
+  final bool isPendingDealer;
+  final bool initiallyWishlisted;
+  final VoidCallback onToggleWishlist;
+  final ValueChanged<int> onAddToCart;
+
+  @override
+  State<ProductDetailsScreen> createState() => _ProductDetailsScreenState();
+}
+
+class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
+  late int _quantity;
+  late bool _isWishlisted;
+
+  int get _minimumQuantity =>
+      widget.isApprovedDealer ? widget.product.minDealerPacks : 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _quantity = _minimumQuantity;
+    _isWishlisted = widget.initiallyWishlisted;
+  }
+
+  void _incrementQuantity() {
+    if (_quantity >= 99) return;
+    setState(() => _quantity++);
+  }
+
+  void _decrementQuantity() {
+    if (_quantity <= _minimumQuantity) return;
+    setState(() => _quantity--);
+  }
+
+  void _handleWishlistTap() {
+    setState(() => _isWishlisted = !_isWishlisted);
+    widget.onToggleWishlist();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final product = widget.product;
+    final unitPrice = widget.isApprovedDealer
+        ? product.dealerPackPrice
+        : product.retailPrice;
+    final totalForSelection = unitPrice * _quantity;
+    final dealerTotalPieces = _quantity * product.dealerPackSize;
+    final double perPieceInPack =
+        product.dealerPackPrice / product.dealerPackSize;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.isApprovedDealer || widget.isPendingDealer
+              ? 'Wholesale Product Details'
+              : 'Product Details',
+        ),
+        actions: [
+          IconButton(
+            onPressed: _handleWishlistTap,
+            tooltip: _isWishlisted ? 'Remove from Wishlist' : 'Save to Wishlist',
+            icon: Icon(
+              _isWishlisted
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+              color: _isWishlisted ? Colors.redAccent : AppColors.navyBlue,
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Product image showcase
+                  Stack(
+                    children: [
+                      _ProductImageBox(
+                        icon: product.icon,
+                        height: 230,
+                        iconSize: 88,
+                        borderRadius: 22,
+                        backgroundColor: AppColors.white,
+                        showBorder: true,
+                      ),
+                      if (widget.isApprovedDealer)
+                        Positioned(
+                          top: 14,
+                          left: 14,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.navyBlue,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              'BULK PACK • ${product.dealerPackSummary}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.gold,
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (product.badge != null)
+                        Positioned(
+                          top: 14,
+                          left: 14,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.gold,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              product.badge!,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.navyBlue,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+
+                  // Category & Rating row
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.goldSoft,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          product.category.toUpperCase(),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.7,
+                            color: AppColors.navyBlue,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: AppColors.borderGrey),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 16,
+                              color: AppColors.gold,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${product.rating.toStringAsFixed(1)} • In Stock',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.navyBlue,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Product name & role-specific price
+                  Text(
+                    product.name,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.navyBlue,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (widget.isPendingDealer)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.gold.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.hourglass_top_rounded,
+                            color: AppColors.warningAmber,
+                          ),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Wholesale pricing & pack ordering are locked until admin verifies your dealer account.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.warningAmber,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (widget.isApprovedDealer)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              _formatPrice(product.dealerPackPrice),
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.navyBlue,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '/ ${product.dealerPackUnit} (${product.dealerPackSize} pcs)',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.mutedText,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Effective wholesale rate: ${_formatPrice(perPieceInPack)} / piece • Min order: ${product.minDealerPacks} ${product.dealerPackUnit}(s)',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.successGreen,
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          _formatPrice(product.retailPrice),
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.navyBlue,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '/ ${product.retailUnitLabel}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.mutedText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: 16),
+
+                  // Description card
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.borderGrey),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Product Description',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navyBlue,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          product.description,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            height: 1.55,
+                            color: AppColors.mutedText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Wholesale pack rule box for Approved Dealers
+                  if (widget.isApprovedDealer) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.goldSoft,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: AppColors.gold.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.inventory_2_rounded,
+                                size: 18,
+                                color: AppColors.navyBlue,
+                              ),
+                              SizedBox(width: 8),
+                              Text(
+                                'Dealer Bulk Pack Rules',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.navyBlue,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '• Sold in predefined ${product.dealerPackUnit}s only (${product.dealerPackSize} pcs per ${product.dealerPackUnit}).\n'
+                            '• Minimum order quantity: ${product.minDealerPacks} ${product.dealerPackUnit}(s) (${product.minDealerPacks * product.dealerPackSize} pcs).\n'
+                            '• Individual piece purchases are disabled for dealer accounts.',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              height: 1.45,
+                              color: AppColors.navyBlue,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  // Quantity selector card (disabled for unapproved dealers)
+                  if (!widget.isPendingDealer) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.borderGrey),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.isApprovedDealer
+                                      ? 'Pack Quantity (${product.dealerPackUnit}s)'
+                                      : 'Quantity (${product.retailUnitLabel}s)',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.navyBlue,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  widget.isApprovedDealer
+                                      ? '$_quantity ${product.dealerPackUnit}(s) = $dealerTotalPieces pieces'
+                                      : 'Select units to add',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.mutedText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _QuantityStepper(
+                            quantity: _quantity,
+                            minQuantity: _minimumQuantity,
+                            onDecrement: _decrementQuantity,
+                            onIncrement: _incrementQuantity,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppColors.white,
+          border: Border(top: BorderSide(color: AppColors.borderGrey)),
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: widget.isPendingDealer
+                ? Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Wholesale ordering disabled until admin approves your dealer account.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.warningAmber,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.navyBlue,
+                          foregroundColor: AppColors.white,
+                        ),
+                        child: const Text('Back'),
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.isApprovedDealer
+                                ? '$_quantity ${product.dealerPackUnit}(s) • $dealerTotalPieces pcs'
+                                : (_quantity > 1
+                                    ? 'Total ($_quantity items)'
+                                    : 'Retail Price'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.mutedText,
+                            ),
+                          ),
+                          Text(
+                            _formatPrice(totalForSelection),
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.navyBlue,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => widget.onAddToCart(_quantity),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: widget.isApprovedDealer
+                                ? AppColors.gold
+                                : AppColors.navyBlue,
+                            foregroundColor: widget.isApprovedDealer
+                                ? AppColors.navyBlue
+                                : AppColors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 15),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          icon: Icon(
+                            Icons.shopping_cart_outlined,
+                            color: widget.isApprovedDealer
+                                ? AppColors.navyBlue
+                                : AppColors.gold,
+                          ),
+                          label: Text(
+                            widget.isApprovedDealer
+                                ? 'Add Pack to Cart'
+                                : 'Add to Cart',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Top header displaying the Bhuse Machinary logo, active mode pill, and cart shortcut.
+class _BrandHeader extends StatelessWidget {
+  const _BrandHeader({
+    required this.cartCount,
+    required this.currentAccount,
+    required this.onCartTap,
+    required this.onAccountTap,
+  });
+
+  final int cartCount;
+  final DemoAccount? currentAccount;
+  final VoidCallback onCartTap;
+  final VoidCallback onAccountTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final String subtitleText;
+    final Color subtitleColor;
+    if (currentAccount == null) {
+      subtitleText = 'Retail Store • Guest Browsing';
+      subtitleColor = AppColors.mutedText;
+    } else if (currentAccount!.isApprovedDealer) {
+      subtitleText = 'Dealer Wholesale • Approved';
+      subtitleColor = AppColors.successGreen;
+    } else if (currentAccount!.isDealer) {
+      subtitleText = 'Dealer • Pending Verification';
+      subtitleColor = AppColors.warningAmber;
+    } else {
+      subtitleText = 'Customer • ${currentAccount!.fullName}';
+      subtitleColor = AppColors.navyBlue;
+    }
+
+    return Row(
+      children: [
+        Container(
+          width: 46,
+          height: 46,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: AppColors.lightGrey,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.borderGrey),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.asset(
+              'assets/images/bhuse_logo.png',
+              fit: BoxFit.contain,
+              // Fallback shown if the asset file is missing at runtime.
+              errorBuilder: (context, error, stackTrace) {
+                return Container(
+                  color: AppColors.navyBlue,
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'BM',
+                    style: TextStyle(
+                      color: AppColors.gold,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: InkWell(
+            onTap: onAccountTap,
+            borderRadius: BorderRadius.circular(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Bhuse Machinary',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navyBlue,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                Text(
+                  subtitleText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: subtitleColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        IconButton.filledTonal(
+          onPressed: onCartTap,
+          style: IconButton.styleFrom(
+            backgroundColor: AppColors.lightGrey,
+            foregroundColor: AppColors.navyBlue,
+          ),
+          tooltip: 'View Cart',
+          icon: Badge(
+            isLabelVisible: cartCount > 0,
+            backgroundColor: AppColors.gold,
+            textColor: AppColors.navyBlue,
+            label: Text('$cartCount'),
+            child: const Icon(Icons.shopping_bag_outlined),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Warning banner displayed when a Dealer account is waiting for admin verification.
+class _PendingDealerBanner extends StatelessWidget {
+  const _PendingDealerBanner({required this.onViewAccountTap});
+
+  final VoidCallback onViewAccountTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.warningBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.gold),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.verified_user_outlined,
+            color: AppColors.warningAmber,
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Dealer Verification Pending',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navyBlue,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Wholesale prices and pack ordering are disabled until admin approves your account.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.warningAmber,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: onViewAccountTap,
+            child: const Text(
+              'Status',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: AppColors.navyBlue,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Search bar with required placeholder text.
+class _SearchInput extends StatelessWidget {
+  const _SearchInput({
+    required this.controller,
+    required this.hasText,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final bool hasText;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      onChanged: onChanged,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: 'Search tools, machinery and hardware',
+        hintStyle: const TextStyle(
+          color: AppColors.mutedText,
+          fontSize: 14,
+        ),
+        prefixIcon: const Icon(
+          Icons.search_rounded,
+          color: AppColors.navyBlue,
+        ),
+        suffixIcon: hasText
+            ? IconButton(
+                onPressed: onClear,
+                icon: const Icon(Icons.close_rounded, size: 20),
+                color: AppColors.mutedText,
+              )
+            : const Icon(
+                Icons.tune_rounded,
+                color: AppColors.gold,
+                size: 20,
+              ),
+        filled: true,
+        fillColor: AppColors.lightGrey,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.borderGrey),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.borderGrey),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.navyBlue, width: 1.5),
+        ),
+      ),
+    );
+  }
+}
+
+/// Premium navy-and-gold promotional hero banner.
+class _PromoBanner extends StatelessWidget {
+  const _PromoBanner({
+    required this.isApprovedDealer,
+    required this.onActionTap,
+  });
+
+  final bool isApprovedDealer;
+  final VoidCallback onActionTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [AppColors.navyBlue, AppColors.navyDark],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyBlue.withValues(alpha: 0.18),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.gold.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppColors.gold.withValues(alpha: 0.6),
+                    ),
+                  ),
+                  child: Text(
+                    isApprovedDealer
+                        ? 'DEALER WHOLESALE PORTAL'
+                        : 'PRO WORKSHOP DEALS',
+                    style: const TextStyle(
+                      color: AppColors.gold,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  isApprovedDealer
+                      ? 'Bulk Packs & Trade Pricing'
+                      : 'Heavy-Duty Power & Precision',
+                  style: const TextStyle(
+                    color: AppColors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isApprovedDealer
+                      ? 'Order predefined boxes and master packs with wholesale margins.'
+                      : 'Save up to 20% on industrial drills, grinders, and safety gear.',
+                  style: const TextStyle(
+                    color: Color(0xFFD0D9E6),
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  onPressed: onActionTap,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.gold,
+                    foregroundColor: AppColors.navyBlue,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Explore Power Tools',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Container(
+            width: 78,
+            height: 78,
+            decoration: BoxDecoration(
+              color: AppColors.white.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: AppColors.gold.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Icon(
+              isApprovedDealer
+                  ? Icons.inventory_2_rounded
+                  : Icons.precision_manufacturing_rounded,
+              size: 40,
+              color: AppColors.gold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Horizontal category tile widget.
+class _CategoryChipCard extends StatelessWidget {
+  const _CategoryChipCard({
+    required this.category,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final ProductCategory category;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: isSelected ? AppColors.navyBlue : AppColors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          width: 112,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected ? AppColors.navyBlue : AppColors.borderGrey,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: isSelected ? AppColors.gold : AppColors.lightGrey,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  category.icon,
+                  size: 21,
+                  color: AppColors.navyBlue,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                category.name,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.15,
+                  fontWeight: FontWeight.w600,
+                  color: isSelected ? AppColors.white : AppColors.navyBlue,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Product card adapting retail vs. wholesale dealer pricing and pack badges.
+class _ProductCard extends StatelessWidget {
+  const _ProductCard({
+    required this.product,
+    required this.isApprovedDealer,
+    required this.isPendingDealer,
+    required this.isWishlisted,
+    required this.onTap,
+    required this.onWishlistTap,
+    required this.onAddToCart,
+  });
+
+  final Product product;
+  final bool isApprovedDealer;
+  final bool isPendingDealer;
+  final bool isWishlisted;
+  final VoidCallback onTap;
+  final VoidCallback onWishlistTap;
+  final VoidCallback onAddToCart;
+
+  @override
+  Widget build(BuildContext context) {
+    final String? topBadge = isApprovedDealer || isPendingDealer
+        ? product.dealerPackSummary
+        : product.badge;
+
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.borderGrey),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                children: [
+                  _ProductImageBox(
+                    icon: product.icon,
+                    height: 112,
+                    iconSize: 46,
+                    borderRadius: 12,
+                  ),
+                  if (topBadge != null)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isApprovedDealer
+                              ? AppColors.navyBlue
+                              : AppColors.gold,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          topBadge,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: isApprovedDealer
+                                ? AppColors.gold
+                                : AppColors.navyBlue,
+                          ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: InkWell(
+                      onTap: onWishlistTap,
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: const BoxDecoration(
+                          color: AppColors.white,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          isWishlisted
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          size: 16,
+                          color: isWishlisted
+                              ? Colors.redAccent
+                              : AppColors.mutedText,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                product.category,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.mutedText,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                product.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  height: 1.25,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyBlue,
+                ),
+              ),
+              if (isApprovedDealer || isPendingDealer) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Min ${product.minDealerPacks} ${product.dealerPackUnit}(s)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.gold,
+                  ),
+                ),
+              ],
+              const Spacer(),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.star_rounded,
+                    size: 15,
+                    color: AppColors.gold,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    product.rating.toStringAsFixed(1),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.mutedText,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (isPendingDealer)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningBg,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    'Pending Approval',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.warningAmber,
+                    ),
+                  ),
+                )
+              else
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _formatPrice(
+                              isApprovedDealer
+                                  ? product.dealerPackPrice
+                                  : product.retailPrice,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.navyBlue,
+                            ),
+                          ),
+                          if (isApprovedDealer)
+                            Text(
+                              'per ${product.dealerPackUnit}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                color: AppColors.mutedText,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    InkWell(
+                      onTap: onAddToCart,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: isApprovedDealer
+                              ? AppColors.gold
+                              : AppColors.navyBlue,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          Icons.add_shopping_cart_rounded,
+                          size: 17,
+                          color: isApprovedDealer
+                              ? AppColors.navyBlue
+                              : AppColors.gold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reusable clean product image placeholder box.
+class _ProductImageBox extends StatelessWidget {
+  const _ProductImageBox({
+    required this.icon,
+    required this.height,
+    required this.iconSize,
+    required this.borderRadius,
+    this.width = double.infinity,
+    this.backgroundColor = AppColors.lightGrey,
+    this.showBorder = false,
+  });
+
+  final IconData icon;
+  final double height;
+  final double width;
+  final double iconSize;
+  final double borderRadius;
+  final Color backgroundColor;
+  final bool showBorder;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      width: width,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(borderRadius),
+        border: showBorder ? Border.all(color: AppColors.borderGrey) : null,
+      ),
+      child: Icon(
+        icon,
+        size: iconSize,
+        color: AppColors.navyBlue,
+      ),
+    );
+  }
+}
+
+/// Reusable minus/plus quantity selector respecting minimum quantity rules.
+class _QuantityStepper extends StatelessWidget {
+  const _QuantityStepper({
+    required this.quantity,
+    required this.onDecrement,
+    required this.onIncrement,
+    this.minQuantity = 1,
+    this.compact = false,
+  });
+
+  final int quantity;
+  final VoidCallback onDecrement;
+  final VoidCallback onIncrement;
+  final int minQuantity;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final canDecrement = quantity > minQuantity;
+    final buttonSize = compact ? 30.0 : 36.0;
+    final iconSize = compact ? 16.0 : 18.0;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.lightGrey,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.borderGrey),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: buttonSize,
+            height: buttonSize,
+            child: IconButton(
+              onPressed: canDecrement ? onDecrement : null,
+              padding: EdgeInsets.zero,
+              iconSize: iconSize,
+              color: AppColors.navyBlue,
+              disabledColor: AppColors.mutedText.withValues(alpha: 0.45),
+              tooltip: canDecrement
+                  ? 'Decrease quantity'
+                  : 'Minimum quantity reached',
+              icon: const Icon(Icons.remove_rounded),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12),
+            child: Text(
+              '$quantity',
+              style: TextStyle(
+                fontSize: compact ? 13.5 : 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.navyBlue,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: buttonSize,
+            height: buttonSize,
+            child: IconButton(
+              onPressed: onIncrement,
+              padding: EdgeInsets.zero,
+              iconSize: iconSize,
+              color: AppColors.navyBlue,
+              tooltip: 'Increase quantity',
+              icon: const Icon(Icons.add_rounded),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Categories tab showing all 5 hardware & machinery departments.
+class _CategoriesTab extends StatelessWidget {
+  const _CategoriesTab({
+    required this.selectedCategory,
+    required this.onCategoryPicked,
+  });
+
+  final String? selectedCategory;
+  final ValueChanged<String> onCategoryPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Categories')),
+      body: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: sampleCategories.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          final category = sampleCategories[index];
+          final isSelected = selectedCategory == category.name;
+          return ListTile(
+            onTap: () => onCategoryPicked(category.name),
+            tileColor: AppColors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: isSelected ? AppColors.navyBlue : AppColors.borderGrey,
+              ),
+            ),
+            leading: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: isSelected ? AppColors.gold : AppColors.lightGrey,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(category.icon, color: AppColors.navyBlue),
+            ),
+            title: Text(
+              category.name,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.navyBlue,
+              ),
+            ),
+            subtitle: Text('${category.itemCount} products available'),
+            trailing: const Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.navyBlue,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Cart tab following separate Customer (pieces) vs. Dealer (packs + MOQ) rules.
+class _CartTab extends StatelessWidget {
+  const _CartTab({
+    required this.isApprovedDealer,
+    required this.isPendingDealer,
+    required this.cartQuantities,
+    required this.onUpdateQuantity,
+    required this.onRemoveProduct,
+    required this.onClearCart,
+    required this.onProductTap,
+    required this.onBrowseProducts,
+    required this.onOpenAccountTab,
+  });
+
+  final bool isApprovedDealer;
+  final bool isPendingDealer;
+  final Map<String, int> cartQuantities;
+  final void Function(Product product, int delta) onUpdateQuantity;
+  final ValueChanged<Product> onRemoveProduct;
+  final VoidCallback onClearCart;
+  final ValueChanged<Product> onProductTap;
+  final VoidCallback onBrowseProducts;
+  final VoidCallback onOpenAccountTab;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isPendingDealer) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Wholesale Cart')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 84,
+                  height: 84,
+                  decoration: BoxDecoration(
+                    color: AppColors.warningBg,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.gold),
+                  ),
+                  child: const Icon(
+                    Icons.verified_user_outlined,
+                    size: 40,
+                    color: AppColors.warningAmber,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Wholesale Access Pending',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.navyBlue,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Your dealer registration is awaiting admin verification. Once approved, you can order wholesale packs here.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.mutedText,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  onPressed: onOpenAccountTab,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.navyBlue,
+                    foregroundColor: AppColors.white,
+                  ),
+                  child: const Text('Check Approval Status'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final cartItems = <(Product, int)>[];
+    double subtotal = 0;
+    int totalCount = 0;
+
+    for (final entry in cartQuantities.entries) {
+      final matches = sampleProducts.where((p) => p.id == entry.key);
+      if (matches.isEmpty) continue;
+      final product = matches.first;
+      final unitPrice = isApprovedDealer
+          ? product.dealerPackPrice
+          : product.retailPrice;
+      cartItems.add((product, entry.value));
+      subtotal += unitPrice * entry.value;
+      totalCount += entry.value;
+    }
+
+    final double deliveryFee = cartItems.isEmpty
+        ? 0
+        : (isApprovedDealer
+            ? (subtotal >= 25000 ? 0 : 499)
+            : (subtotal >= 2000 ? 0 : 149));
+    final double total = subtotal + deliveryFee;
+
+    final String baseTitle = isApprovedDealer ? 'Wholesale Cart' : 'My Cart';
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          cartItems.isEmpty ? baseTitle : '$baseTitle ($totalCount)',
+        ),
+        actions: [
+          if (cartItems.isNotEmpty)
+            TextButton(
+              onPressed: onClearCart,
+              child: const Text(
+                'Clear',
+                style: TextStyle(
+                  color: AppColors.navyBlue,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+        ],
+      ),
+      body: cartItems.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 84,
+                      height: 84,
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.borderGrey),
+                      ),
+                      child: const Icon(
+                        Icons.shopping_cart_outlined,
+                        size: 40,
+                        color: AppColors.navyBlue,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      isApprovedDealer
+                          ? 'Your wholesale cart is empty'
+                          : 'Your cart is empty',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.navyBlue,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      isApprovedDealer
+                          ? 'Add bulk product packs from the wholesale catalogue to prepare your dealer order.'
+                          : 'Add tools, safety gear, or hardware from the catalog to see them here.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.mutedText,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton(
+                      onPressed: onBrowseProducts,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.navyBlue,
+                        foregroundColor: AppColors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 13,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Browse Catalog',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Column(
+              children: [
+                if (isApprovedDealer)
+                  Container(
+                    width: double.infinity,
+                    color: AppColors.goldSoft,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: const Text(
+                      'DEALER BULK CART • Quantities are in packs/boxes with MOQ enforced.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navyBlue,
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: cartItems.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final (product, quantity) = cartItems[index];
+                      final unitPrice = isApprovedDealer
+                          ? product.dealerPackPrice
+                          : product.retailPrice;
+                      final lineTotal = unitPrice * quantity;
+                      final int minQuantity =
+                          isApprovedDealer ? product.minDealerPacks : 0;
+
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: AppColors.borderGrey),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            InkWell(
+                              onTap: () => onProductTap(product),
+                              borderRadius: BorderRadius.circular(12),
+                              child: _ProductImageBox(
+                                icon: product.icon,
+                                width: 68,
+                                height: 68,
+                                iconSize: 32,
+                                borderRadius: 12,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: InkWell(
+                                          onTap: () => onProductTap(product),
+                                          child: Text(
+                                            product.name,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.navyBlue,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        onPressed: () =>
+                                            onRemoveProduct(product),
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 32,
+                                          minHeight: 32,
+                                        ),
+                                        tooltip: 'Remove product',
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 20,
+                                          color: AppColors.mutedText,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    isApprovedDealer
+                                        ? '${_formatPrice(unitPrice)} / ${product.dealerPackUnit} (${quantity * product.dealerPackSize} pcs)'
+                                        : '${_formatPrice(unitPrice)} each',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.mutedText,
+                                    ),
+                                  ),
+                                  if (isApprovedDealer)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        'Pack: ${product.dealerPackSummary} • Min: ${product.minDealerPacks} ${product.dealerPackUnit}(s)',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.gold,
+                                        ),
+                                      ),
+                                    ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      _QuantityStepper(
+                                        quantity: quantity,
+                                        minQuantity: minQuantity,
+                                        compact: true,
+                                        onDecrement: () =>
+                                            onUpdateQuantity(product, -1),
+                                        onIncrement: () =>
+                                            onUpdateQuantity(product, 1),
+                                      ),
+                                      Text(
+                                        _formatPrice(lineTotal),
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.navyBlue,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+                // Subtotal & Total summary bar
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: const BoxDecoration(
+                    color: AppColors.white,
+                    border: Border(top: BorderSide(color: AppColors.borderGrey)),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Subtotal',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: AppColors.mutedText,
+                              ),
+                            ),
+                            Text(
+                              _formatPrice(subtotal),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.navyBlue,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              isApprovedDealer ? 'Bulk Freight' : 'Delivery',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: AppColors.mutedText,
+                              ),
+                            ),
+                            Text(
+                              deliveryFee == 0
+                                  ? 'Free'
+                                  : _formatPrice(deliveryFee),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: deliveryFee == 0
+                                    ? AppColors.successGreen
+                                    : AppColors.navyBlue,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 10),
+                          child: Divider(
+                            height: 1,
+                            color: AppColors.borderGrey,
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Total',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.mutedText,
+                                  ),
+                                ),
+                                Text(
+                                  _formatPrice(total),
+                                  style: const TextStyle(
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.navyBlue,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            FilledButton(
+                              onPressed: () {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      isApprovedDealer
+                                          ? 'Demo mode: wholesale PO & payment will be connected later.'
+                                          : 'Demo mode: checkout and payment will be connected later.',
+                                    ),
+                                    backgroundColor: AppColors.navyBlue,
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.gold,
+                                foregroundColor: AppColors.navyBlue,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 22,
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              child: Text(
+                                isApprovedDealer
+                                    ? 'Submit Wholesale Order'
+                                    : 'Request Quote',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// Wishlist tab displaying saved items using active Customer/Dealer pricing.
+class _WishlistTab extends StatelessWidget {
+  const _WishlistTab({
+    required this.wishlistIds,
+    required this.isApprovedDealer,
+    required this.isPendingDealer,
+    required this.onToggleWishlist,
+    required this.onAddToCart,
+    required this.onProductTap,
+  });
+
+  final Set<String> wishlistIds;
+  final bool isApprovedDealer;
+  final bool isPendingDealer;
+  final ValueChanged<Product> onToggleWishlist;
+  final ValueChanged<Product> onAddToCart;
+  final ValueChanged<Product> onProductTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final savedProducts = sampleProducts
+        .where(
+          (product) =>
+              wishlistIds.contains(product.id) &&
+              ((isApprovedDealer || isPendingDealer)
+                  ? product.availableForDealer
+                  : product.availableForCustomer),
+        )
+        .toList();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Wishlist')),
+      body: savedProducts.isEmpty
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'No saved items yet. Tap the heart icon on any product.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.mutedText),
+                ),
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: savedProducts.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final product = savedProducts[index];
+                final priceText = isPendingDealer
+                    ? 'Wholesale Price: Pending Approval'
+                    : (isApprovedDealer
+                        ? '${_formatPrice(product.dealerPackPrice)} / ${product.dealerPackUnit}'
+                        : _formatPrice(product.retailPrice));
+
+                return ListTile(
+                  onTap: () => onProductTap(product),
+                  tileColor: AppColors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: AppColors.borderGrey),
+                  ),
+                  leading: _ProductImageBox(
+                    icon: product.icon,
+                    width: 46,
+                    height: 46,
+                    iconSize: 24,
+                    borderRadius: 12,
+                  ),
+                  title: Text(
+                    product.name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navyBlue,
+                    ),
+                  ),
+                  subtitle: Text(
+                    priceText,
+                    style: TextStyle(
+                      color: isPendingDealer
+                          ? AppColors.warningAmber
+                          : AppColors.mutedText,
+                    ),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!isPendingDealer)
+                        IconButton(
+                          onPressed: () => onAddToCart(product),
+                          tooltip: isApprovedDealer
+                              ? 'Add Pack to Cart'
+                              : 'Add to Cart',
+                          icon: const Icon(Icons.add_shopping_cart_rounded),
+                          color: AppColors.navyBlue,
+                        ),
+                      IconButton(
+                        onPressed: () => onToggleWishlist(product),
+                        tooltip: 'Remove from Wishlist',
+                        icon: const Icon(Icons.favorite_rounded),
+                        color: Colors.redAccent,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+/// Callback signature for local Customer/Dealer login.
+typedef AccountLoginCallback = String? Function({
+  required AccountRole selectedRole,
+  required String identifier,
+  required String password,
+});
+
+/// Callback signature for local Customer/Dealer registration.
+typedef AccountRegisterCallback = String? Function({
+  required AccountRole role,
+  required String fullName,
+  required String phoneNumber,
+  required String email,
+  required String password,
+  String? businessName,
+});
+
+/// Account tab connecting the Customer/Dealer selection screen, Login, Registration, and Profile.
+class _AccountTab extends StatelessWidget {
+  const _AccountTab({
+    required this.currentAccount,
+    required this.onLogin,
+    required this.onRegister,
+    required this.onLogout,
+    required this.onToggleDemoApproval,
+  });
+
+  final DemoAccount? currentAccount;
+  final AccountLoginCallback onLogin;
+  final AccountRegisterCallback onRegister;
+  final VoidCallback onLogout;
+  final VoidCallback onToggleDemoApproval;
+
+  void _openLoginScreen(BuildContext context, AccountRole initialRole) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => LoginScreen(
+          initialRole: initialRole,
+          onLogin: onLogin,
+          onRegister: onRegister,
+        ),
+      ),
+    );
+  }
+
+  void _openRegistrationScreen(BuildContext context, AccountRole initialRole) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => RegistrationScreen(
+          initialRole: initialRole,
+          onRegister: onRegister,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (currentAccount != null) {
+      return _AccountProfileView(
+        account: currentAccount!,
+        onLogout: onLogout,
+        onToggleDemoApproval: onToggleDemoApproval,
+      );
+    }
+
+    return _AccountRoleSelectionView(
+      onSelectLoginRole: (role) => _openLoginScreen(context, role),
+      onCreateAccountTap: () =>
+          _openRegistrationScreen(context, AccountRole.customer),
+    );
+  }
+}
+
+/// Clear 2-option Customer / Dealer selection screen shown in the Account tab when logged out.
+class _AccountRoleSelectionView extends StatelessWidget {
+  const _AccountRoleSelectionView({
+    required this.onSelectLoginRole,
+    required this.onCreateAccountTap,
+  });
+
+  final ValueChanged<AccountRole> onSelectLoginRole;
+  final VoidCallback onCreateAccountTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Account Access')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const _AuthHeroCard(
+                  badgeText: 'CHOOSE ACCOUNT TYPE',
+                  title: 'Sign In to Bhuse Machinary',
+                  subtitle:
+                      'Select Customer Login for retail pieces or Dealer Login for wholesale bulk packs.',
+                  icon: Icons.account_circle_rounded,
+                ),
+                const SizedBox(height: 18),
+                _RoleChoiceCard(
+                  title: 'Customer Login',
+                  subtitle:
+                      'For normal retail buyers • Individual pieces & retail prices',
+                  badge: 'RETAIL',
+                  icon: Icons.shopping_bag_rounded,
+                  accentColor: AppColors.navyBlue,
+                  onTap: () => onSelectLoginRole(AccountRole.customer),
+                ),
+                const SizedBox(height: 12),
+                _RoleChoiceCard(
+                  title: 'Dealer Login',
+                  subtitle:
+                      'For wholesale & bulk buyers • Predefined packs & trade prices',
+                  badge: 'WHOLESALE',
+                  icon: Icons.storefront_rounded,
+                  accentColor: AppColors.gold,
+                  onTap: () => onSelectLoginRole(AccountRole.dealer),
+                ),
+                const SizedBox(height: 20),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.borderGrey),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'New to Bhuse Machinary?',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.navyBlue,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Register a new Customer or Dealer account. Dealer accounts require admin verification before wholesale ordering unlocks.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: AppColors.mutedText,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        onPressed: onCreateAccountTap,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.navyBlue,
+                          side: const BorderSide(color: AppColors.gold),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: const Icon(Icons.person_add_alt_1_rounded),
+                        label: const Text(
+                          'Create Account',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Card representing either Customer Login or Dealer Login.
+class _RoleChoiceCard extends StatelessWidget {
+  const _RoleChoiceCard({
+    required this.title,
+    required this.subtitle,
+    required this.badge,
+    required this.icon,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final String badge;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isGold = accentColor == AppColors.gold;
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isGold ? AppColors.gold : AppColors.borderGrey,
+              width: isGold ? 1.4 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: isGold ? AppColors.goldSoft : AppColors.lightGrey,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, size: 28, color: AppColors.navyBlue),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.navyBlue,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isGold
+                                ? AppColors.gold
+                                : AppColors.navyBlue,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            badge,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: isGold
+                                  ? AppColors.navyBlue
+                                  : AppColors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        height: 1.35,
+                        color: AppColors.mutedText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.navyBlue,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Login screen supporting Customer Login and Dealer Login.
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({
+    super.key,
+    required this.initialRole,
+    required this.onLogin,
+    required this.onRegister,
+  });
+
+  final AccountRole initialRole;
+  final AccountLoginCallback onLogin;
+  final AccountRegisterCallback onRegister;
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _identifierController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  late AccountRole _selectedRole;
+  bool _obscurePassword = true;
+  String? _authError;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedRole = widget.initialRole;
+  }
+
+  @override
+  void dispose() {
+    _identifierController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _switchRole(AccountRole role) {
+    if (_selectedRole == role) return;
+    setState(() {
+      _selectedRole = role;
+      _authError = null;
+    });
+  }
+
+  void _fillDemoCredentials({bool pendingDealer = false}) {
+    if (_selectedRole == AccountRole.customer) {
+      _identifierController.text = 'customer@bhusemachinary.com';
+      _passwordController.text = 'demo1234';
+    } else if (pendingDealer) {
+      _identifierController.text = 'pending@bhusemachinary.com';
+      _passwordController.text = 'pending123';
+    } else {
+      _identifierController.text = 'dealer@bhusemachinary.com';
+      _passwordController.text = 'dealer1234';
+    }
+    if (_authError != null) {
+      setState(() => _authError = null);
+    }
+  }
+
+  void _submitLogin() {
+    FocusScope.of(context).unfocus();
+    setState(() => _authError = null);
+
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    final error = widget.onLogin(
+      selectedRole: _selectedRole,
+      identifier: _identifierController.text,
+      password: _passwordController.text,
+    );
+
+    if (error != null) {
+      setState(() => _authError = error);
+      return;
+    }
+
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  void _openRegistration() {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (context) => RegistrationScreen(
+          initialRole: _selectedRole,
+          onRegister: widget.onRegister,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDealer = _selectedRole == AccountRole.dealer;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isDealer ? 'Dealer Login' : 'Customer Login'),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _AuthHeroCard(
+                    badgeText: isDealer ? 'DEALER LOGIN' : 'CUSTOMER LOGIN',
+                    title: isDealer
+                        ? 'Wholesale Dealer Portal'
+                        : 'Retail Customer Sign In',
+                    subtitle: isDealer
+                        ? 'Access bulk pack pricing, MOQ rules, and trade orders.'
+                        : 'Browse hardware and buy individual pieces at retail prices.',
+                    icon: isDealer
+                        ? Icons.storefront_rounded
+                        : Icons.lock_person_rounded,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Clear 2-option role selector (Customer vs Dealer only)
+                  _RoleSegmentedToggle(
+                    selectedRole: _selectedRole,
+                    onChanged: _switchRole,
+                  ),
+                  const SizedBox(height: 16),
+
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.borderGrey),
+                    ),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            isDealer ? 'Dealer Sign In' : 'Customer Sign In',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.navyBlue,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Enter your email or 10-digit mobile number',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.mutedText,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          if (_authError != null) ...[
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.errorBg,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFFECACA),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline_rounded,
+                                    color: AppColors.errorRed,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      _authError!,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.errorRed,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                          TextFormField(
+                            controller: _identifierController,
+                            keyboardType: TextInputType.emailAddress,
+                            textInputAction: TextInputAction.next,
+                            decoration: _buildAuthInputDecoration(
+                              labelText: 'Email or Mobile Number',
+                              hintText: isDealer
+                                  ? 'dealer@bhusemachinary.com or 9822001122'
+                                  : 'customer@bhusemachinary.com or 9876543210',
+                              prefixIcon: Icons.alternate_email_rounded,
+                            ),
+                            validator: (value) {
+                              final text = value?.trim() ?? '';
+                              if (text.isEmpty) {
+                                return 'Please enter your email or mobile number';
+                              }
+                              if (text.contains('@')) {
+                                if (!_isValidEmail(text)) {
+                                  return 'Please enter a valid email address';
+                                }
+                              } else if (!_isValidPhone(text)) {
+                                return 'Enter a valid email or 10-digit mobile number';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _passwordController,
+                            obscureText: _obscurePassword,
+                            textInputAction: TextInputAction.done,
+                            onFieldSubmitted: (_) => _submitLogin(),
+                            decoration: _buildAuthInputDecoration(
+                              labelText: 'Password',
+                              hintText: 'Enter your password',
+                              prefixIcon: Icons.lock_outline_rounded,
+                              suffixIcon: IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _obscurePassword = !_obscurePassword;
+                                  });
+                                },
+                                tooltip: _obscurePassword
+                                    ? 'Show password'
+                                    : 'Hide password',
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  color: AppColors.mutedText,
+                                ),
+                              ),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'Please enter your password';
+                              }
+                              if (value.length < 6) {
+                                return 'Password must be at least 6 characters';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Local demo quick-fill helper for Customer or Dealer testing
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.goldSoft,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppColors.gold.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  isDealer
+                                      ? 'Demo Dealer Accounts:'
+                                      : 'Demo Customer Account:',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.navyBlue,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  isDealer
+                                      ? 'Approved: dealer@bhusemachinary.com / dealer1234\nPending: pending@bhusemachinary.com / pending123'
+                                      : 'customer@bhusemachinary.com / demo1234',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    height: 1.35,
+                                    color: AppColors.navyBlue,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    ActionChip(
+                                      onPressed: () => _fillDemoCredentials(),
+                                      backgroundColor: AppColors.white,
+                                      side: const BorderSide(
+                                        color: AppColors.gold,
+                                      ),
+                                      label: Text(
+                                        isDealer
+                                            ? 'Fill Approved Dealer'
+                                            : 'Fill Demo Customer',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.navyBlue,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isDealer)
+                                      ActionChip(
+                                        onPressed: () => _fillDemoCredentials(
+                                          pendingDealer: true,
+                                        ),
+                                        backgroundColor: AppColors.white,
+                                        side: const BorderSide(
+                                          color: AppColors.borderGrey,
+                                        ),
+                                        label: const Text(
+                                          'Fill Pending Dealer',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.navyBlue,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          FilledButton(
+                            onPressed: _submitLogin,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: isDealer
+                                  ? AppColors.gold
+                                  : AppColors.navyBlue,
+                              foregroundColor: isDealer
+                                  ? AppColors.navyBlue
+                                  : AppColors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 15),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: Text(
+                              isDealer ? 'Login as Dealer' : 'Login as Customer',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: _openRegistration,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.navyBlue,
+                              side: const BorderSide(color: AppColors.gold),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.person_add_alt_1_rounded,
+                              size: 20,
+                            ),
+                            label: const Text(
+                              'Create Account',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Registration screen allowing users to register as either Customer or Dealer.
+class RegistrationScreen extends StatefulWidget {
+  const RegistrationScreen({
+    super.key,
+    required this.initialRole,
+    required this.onRegister,
+  });
+
+  final AccountRole initialRole;
+  final AccountRegisterCallback onRegister;
+
+  @override
+  State<RegistrationScreen> createState() => _RegistrationScreenState();
+}
+
+class _RegistrationScreenState extends State<RegistrationScreen> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _fullNameController = TextEditingController();
+  final TextEditingController _businessNameController = TextEditingController();
+  final TextEditingController _mobileController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  late AccountRole _selectedRole;
+  bool _obscurePassword = true;
+  String? _registrationError;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedRole = widget.initialRole;
+  }
+
+  @override
+  void dispose() {
+    _fullNameController.dispose();
+    _businessNameController.dispose();
+    _mobileController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _submitRegistration() {
+    FocusScope.of(context).unfocus();
+    setState(() => _registrationError = null);
+
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    final error = widget.onRegister(
+      role: _selectedRole,
+      fullName: _fullNameController.text,
+      businessName: _businessNameController.text,
+      phoneNumber: _mobileController.text,
+      email: _emailController.text,
+      password: _passwordController.text,
+    );
+
+    if (error != null) {
+      setState(() => _registrationError = error);
+      return;
+    }
+
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDealer = _selectedRole == AccountRole.dealer;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Create Account')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _AuthHeroCard(
+                    badgeText: isDealer ? 'NEW DEALER' : 'NEW CUSTOMER',
+                    title: isDealer
+                        ? 'Register Dealer Account'
+                        : 'Register Customer Account',
+                    subtitle: isDealer
+                        ? 'New dealer accounts require admin approval before wholesale ordering is enabled.'
+                        : 'Shop individual tools and hardware with retail pricing.',
+                    icon: isDealer
+                        ? Icons.storefront_rounded
+                        : Icons.person_add_rounded,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Clear 2-option role selector (Customer vs Dealer only)
+                  _RoleSegmentedToggle(
+                    selectedRole: _selectedRole,
+                    onChanged: (role) {
+                      setState(() {
+                        _selectedRole = role;
+                        _registrationError = null;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.borderGrey),
+                    ),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Registration Details',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.navyBlue,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            isDealer
+                                ? 'Dealer status starts as Pending Admin Approval'
+                                : 'All fields below are required',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: isDealer
+                                  ? AppColors.warningAmber
+                                  : AppColors.mutedText,
+                              fontWeight:
+                                  isDealer ? FontWeight.w600 : FontWeight.w400,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          if (_registrationError != null) ...[
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.errorBg,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFFECACA),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline_rounded,
+                                    color: AppColors.errorRed,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      _registrationError!,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.errorRed,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                          TextFormField(
+                            controller: _fullNameController,
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.next,
+                            decoration: _buildAuthInputDecoration(
+                              labelText: 'Full Name',
+                              hintText: 'Enter your full name',
+                              prefixIcon: Icons.person_outline_rounded,
+                            ),
+                            validator: (value) {
+                              final text = value?.trim() ?? '';
+                              if (text.isEmpty) {
+                                return 'Please enter your full name';
+                              }
+                              if (text.length < 2) {
+                                return 'Name must be at least 2 characters';
+                              }
+                              return null;
+                            },
+                          ),
+                          if (isDealer) ...[
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _businessNameController,
+                              textCapitalization: TextCapitalization.words,
+                              textInputAction: TextInputAction.next,
+                              decoration: _buildAuthInputDecoration(
+                                labelText: 'Shop / Business Name',
+                                hintText: 'e.g. Shree Ganesh Hardware',
+                                prefixIcon: Icons.storefront_outlined,
+                              ),
+                              validator: (value) {
+                                if (!isDealer) return null;
+                                final text = value?.trim() ?? '';
+                                if (text.isEmpty) {
+                                  return 'Please enter your shop or business name';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _mobileController,
+                            keyboardType: TextInputType.phone,
+                            textInputAction: TextInputAction.next,
+                            decoration: _buildAuthInputDecoration(
+                              labelText: 'Mobile Number',
+                              hintText: '10-digit mobile number',
+                              prefixIcon: Icons.phone_outlined,
+                            ),
+                            validator: (value) {
+                              final text = value?.trim() ?? '';
+                              if (text.isEmpty) {
+                                return 'Please enter your mobile number';
+                              }
+                              if (!_isValidPhone(text)) {
+                                return 'Please enter a valid 10-digit mobile number';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _emailController,
+                            keyboardType: TextInputType.emailAddress,
+                            textInputAction: TextInputAction.next,
+                            decoration: _buildAuthInputDecoration(
+                              labelText: 'Email Address',
+                              hintText: 'you@example.com',
+                              prefixIcon: Icons.email_outlined,
+                            ),
+                            validator: (value) {
+                              final text = value?.trim() ?? '';
+                              if (text.isEmpty) {
+                                return 'Please enter your email address';
+                              }
+                              if (!_isValidEmail(text)) {
+                                return 'Please enter a valid email address';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _passwordController,
+                            obscureText: _obscurePassword,
+                            textInputAction: TextInputAction.done,
+                            onFieldSubmitted: (_) => _submitRegistration(),
+                            decoration: _buildAuthInputDecoration(
+                              labelText: 'Password',
+                              hintText: 'Minimum 6 characters',
+                              prefixIcon: Icons.lock_outline_rounded,
+                              suffixIcon: IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _obscurePassword = !_obscurePassword;
+                                  });
+                                },
+                                tooltip: _obscurePassword
+                                    ? 'Show password'
+                                    : 'Hide password',
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  color: AppColors.mutedText,
+                                ),
+                              ),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'Please create a password';
+                              }
+                              if (value.length < 6) {
+                                return 'Password must be at least 6 characters';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 20),
+                          FilledButton(
+                            onPressed: _submitRegistration,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.gold,
+                              foregroundColor: AppColors.navyBlue,
+                              padding: const EdgeInsets.symmetric(vertical: 15),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: Text(
+                              isDealer
+                                  ? 'Register Dealer Account'
+                                  : 'Create Customer Account',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Text(
+                                'Already have an account?',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: AppColors.mutedText,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => Navigator.of(context).pop(),
+                                child: const Text(
+                                  'Back to Login',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.navyBlue,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 2-option segmented toggle restricted strictly to Customer and Dealer.
+class _RoleSegmentedToggle extends StatelessWidget {
+  const _RoleSegmentedToggle({
+    required this.selectedRole,
+    required this.onChanged,
+  });
+
+  final AccountRole selectedRole;
+  final ValueChanged<AccountRole> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.borderGrey),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _RoleToggleOption(
+              label: 'Customer',
+              icon: Icons.shopping_bag_outlined,
+              isSelected: selectedRole == AccountRole.customer,
+              onTap: () => onChanged(AccountRole.customer),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: _RoleToggleOption(
+              label: 'Dealer',
+              icon: Icons.storefront_outlined,
+              isSelected: selectedRole == AccountRole.dealer,
+              onTap: () => onChanged(AccountRole.dealer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoleToggleOption extends StatelessWidget {
+  const _RoleToggleOption({
+    required this.label,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: isSelected ? AppColors.navyBlue : Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: isSelected ? AppColors.gold : AppColors.mutedText,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: isSelected ? AppColors.white : AppColors.navyBlue,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Logged-in Customer or Dealer profile screen with approval status & logout.
+class _AccountProfileView extends StatelessWidget {
+  const _AccountProfileView({
+    required this.account,
+    required this.onLogout,
+    required this.onToggleDemoApproval,
+  });
+
+  final DemoAccount account;
+  final VoidCallback onLogout;
+  final VoidCallback onToggleDemoApproval;
+
+  String get _initials {
+    final parts = account.fullName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'BM';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  void _showDemoNotice(BuildContext context, String featureTitle) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$featureTitle is available in demo preview.'),
+          backgroundColor: AppColors.navyBlue,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDealer = account.isDealer;
+    final isApprovedDealer = account.isApprovedDealer;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('My Profile')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                // Profile hero card
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [AppColors.navyBlue, AppColors.navyDark],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 30,
+                        backgroundColor: AppColors.gold,
+                        child: Text(
+                          _initials,
+                          style: const TextStyle(
+                            color: AppColors.navyBlue,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              account.fullName,
+                              style: const TextStyle(
+                                color: AppColors.white,
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            if (account.businessName != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                account.businessName!,
+                                style: const TextStyle(
+                                  color: Color(0xFFD0D9E6),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.gold.withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    isDealer
+                                        ? 'Dealer Account'
+                                        : 'Customer Account',
+                                    style: const TextStyle(
+                                      color: AppColors.gold,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                if (isDealer)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isApprovedDealer
+                                          ? AppColors.successGreen
+                                          : AppColors.warningAmber,
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      isApprovedDealer
+                                          ? 'Approved'
+                                          : 'Pending Approval',
+                                      style: const TextStyle(
+                                        color: AppColors.white,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Dealer verification & local demo admin simulation card
+                if (isDealer) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: isApprovedDealer
+                          ? const Color(0xFFF0FDF4)
+                          : AppColors.warningBg,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: isApprovedDealer
+                            ? const Color(0xFF86EFAC)
+                            : AppColors.gold,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              isApprovedDealer
+                                  ? Icons.verified_rounded
+                                  : Icons.hourglass_top_rounded,
+                              color: isApprovedDealer
+                                  ? AppColors.successGreen
+                                  : AppColors.warningAmber,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                isApprovedDealer
+                                    ? 'Wholesale Ordering Unlocked'
+                                    : 'Admin Verification Required',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.navyBlue,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          isApprovedDealer
+                              ? 'Your dealer account is verified. You can view wholesale pack prices and order bulk packs.'
+                              : 'Your dealer account is pending admin verification. Wholesale pricing and bulk ordering remain disabled until approved.',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            color: AppColors.navyBlue,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: onToggleDemoApproval,
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: AppColors.white,
+                            foregroundColor: AppColors.navyBlue,
+                            side: const BorderSide(color: AppColors.navyBlue),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: Icon(
+                            isApprovedDealer
+                                ? Icons.undo_rounded
+                                : Icons.admin_panel_settings_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            isApprovedDealer
+                                ? 'Demo: Revert to Pending Approval'
+                                : 'Demo Admin: Approve Dealer Now',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+
+                // Account details card
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.borderGrey),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isDealer ? 'Dealer Details' : 'Customer Details',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.navyBlue,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _ProfileDetailRow(
+                        icon: Icons.person_outline_rounded,
+                        label: 'Full Name',
+                        value: account.fullName,
+                      ),
+                      if (account.businessName != null) ...[
+                        const Divider(height: 20, color: AppColors.borderGrey),
+                        _ProfileDetailRow(
+                          icon: Icons.storefront_outlined,
+                          label: 'Business Name',
+                          value: account.businessName!,
+                        ),
+                      ],
+                      const Divider(height: 20, color: AppColors.borderGrey),
+                      _ProfileDetailRow(
+                        icon: Icons.email_outlined,
+                        label: 'Email Address',
+                        value: account.email,
+                      ),
+                      const Divider(height: 20, color: AppColors.borderGrey),
+                      _ProfileDetailRow(
+                        icon: Icons.phone_outlined,
+                        label: 'Phone Number',
+                        value: account.phoneNumber,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _AccountOptionTile(
+                  icon: Icons.receipt_long_rounded,
+                  title: isDealer ? 'Wholesale Orders' : 'Order History',
+                  subtitle: isDealer
+                      ? 'Track bulk pack orders & dealer invoices'
+                      : 'Track past hardware & machinery purchases',
+                  onTap: () => _showDemoNotice(
+                    context,
+                    isDealer ? 'Wholesale Orders' : 'Order History',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _AccountOptionTile(
+                  icon: Icons.location_on_outlined,
+                  title: 'Delivery Addresses',
+                  subtitle: 'Manage workshop & site delivery locations',
+                  onTap: () => _showDemoNotice(context, 'Delivery Addresses'),
+                ),
+                const SizedBox(height: 10),
+                _AccountOptionTile(
+                  icon: Icons.support_agent_rounded,
+                  title: 'Store Support',
+                  subtitle: 'Get help with tool specs and bulk orders',
+                  onTap: () => _showDemoNotice(context, 'Store Support'),
+                ),
+                const SizedBox(height: 20),
+                OutlinedButton.icon(
+                  onPressed: onLogout,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.errorRed,
+                    side: const BorderSide(color: Color(0xFFFCA5A5)),
+                    backgroundColor: AppColors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: const Icon(Icons.logout_rounded),
+                  label: const Text(
+                    'Logout',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shared navy-and-gold banner card used on Login, Role Selection, and Registration screens.
+class _AuthHeroCard extends StatelessWidget {
+  const _AuthHeroCard({
+    required this.badgeText,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+  });
+
+  final String badgeText;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [AppColors.navyBlue, AppColors.navyDark],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.gold.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppColors.gold.withValues(alpha: 0.6),
+                    ),
+                  ),
+                  child: Text(
+                    badgeText,
+                    style: const TextStyle(
+                      color: AppColors.gold,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: AppColors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    color: Color(0xFFD0D9E6),
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppColors.white.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: AppColors.gold.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Icon(icon, size: 28, color: AppColors.gold),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Clean labeled detail row for the customer/dealer profile card.
+class _ProfileDetailRow extends StatelessWidget {
+  const _ProfileDetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: AppColors.lightGrey,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 20, color: AppColors.navyBlue),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.mutedText,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navyBlue,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AccountOptionTile extends StatelessWidget {
+  const _AccountOptionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: onTap,
+      tileColor: AppColors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.borderGrey),
+      ),
+      leading: Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: AppColors.lightGrey,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, color: AppColors.navyBlue),
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontWeight: FontWeight.w700,
+          color: AppColors.navyBlue,
+        ),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(fontSize: 12.5, color: AppColors.mutedText),
+      ),
+      trailing: const Icon(
+        Icons.chevron_right_rounded,
+        color: AppColors.mutedText,
+      ),
+    );
+  }
+}
+
+/// Shared InputDecoration for Login and Registration form fields.
+InputDecoration _buildAuthInputDecoration({
+  required String labelText,
+  required String hintText,
+  required IconData prefixIcon,
+  Widget? suffixIcon,
+}) {
+  return InputDecoration(
+    labelText: labelText,
+    hintText: hintText,
+    hintStyle: const TextStyle(color: AppColors.mutedText, fontSize: 13.5),
+    prefixIcon: Icon(prefixIcon, color: AppColors.navyBlue),
+    suffixIcon: suffixIcon,
+    filled: true,
+    fillColor: AppColors.lightGrey,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: AppColors.borderGrey),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: AppColors.borderGrey),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: AppColors.navyBlue, width: 1.5),
+    ),
+    errorBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: AppColors.errorRed),
+    ),
+    focusedErrorBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: AppColors.errorRed, width: 1.5),
+    ),
+  );
+}
+
+/// Validates standard email address format.
+bool _isValidEmail(String value) {
+  final emailPattern = RegExp(r'^[\w\.\-+]+@[\w\-]+\.[A-Za-z]{2,}$');
+  return emailPattern.hasMatch(value.trim());
+}
+
+/// Strips common separators/country code prefix and returns digits if valid length.
+String _normalizePhone(String value) {
+  var digits = value.replaceAll(RegExp(r'[\s\-\(\)]'), '');
+  if (digits.startsWith('+91') && digits.length == 13) {
+    digits = digits.substring(3);
+  }
+  return digits;
+}
+
+/// Validates a 10-digit mobile number.
+bool _isValidPhone(String value) {
+  final normalized = _normalizePhone(value);
+  return RegExp(r'^[0-9]{10}$').hasMatch(normalized);
+}
+
+/// Formats a numeric price cleanly with comma separators.
+String _formatPrice(double price) {
+  final whole = price.round().toString();
+  final buffer = StringBuffer();
+  for (int i = 0; i < whole.length; i++) {
+    final reverseIndex = whole.length - i;
+    if (i > 0 && reverseIndex % 3 == 0) {
+      buffer.write(',');
+    }
+    buffer.write(whole[i]);
+  }
+  return '₹$buffer';
+}
